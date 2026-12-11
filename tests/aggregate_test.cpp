@@ -381,3 +381,38 @@ TEST(GroupSumTest, GroupsVolumeForFilteredPrices) {
     EXPECT_EQ(indices, (std::vector<std::size_t>{1, 2, 3}));
     EXPECT_EQ(groups, (std::unordered_map<std::string, int>{{"A", 30}, {"B", 60}}));
 }
+
+TEST(AggregateRangeTest, SelectedSumChecksBothLimits) {
+    Column<int> values;
+    for (int v : {std::numeric_limits<int>::max(), 1, std::numeric_limits<int>::min(), -1}) {
+        values.append(v);
+    }
+    const std::array<std::size_t, 2> positive{0, 1}, negative{2, 3}, mixed{0, 2};
+    EXPECT_THROW(sumSelected(values, positive), std::overflow_error);
+    EXPECT_THROW(sumSelected(values, negative), std::overflow_error);
+    EXPECT_EQ(sumSelected(values, mixed), -1);
+}
+
+TEST(AggregateRangeTest, GroupedSumChecksEachKeyIndependently) {
+    Column<int> keys;
+    Column<int> values;
+    for (int key : {1, 2, 1}) {
+        keys.append(key);
+        values.append(std::numeric_limits<int>::max());
+    }
+    const std::array<std::size_t, 2> distinct{0, 1}, same{0, 2};
+    EXPECT_EQ(groupSumSelected(keys, values, distinct).size(), 2u);
+    EXPECT_THROW(groupSumSelected(keys, values, same), std::overflow_error);
+}
+
+TEST(AggregateRangeTest, FilteredSumChecksOnlyMatchingRows) {
+    Column<bool> flags;
+    flags.append(true);
+    flags.append(false);
+    Column<short> values;
+    values.append(std::numeric_limits<short>::min());
+    values.append(-1);
+    EXPECT_EQ(sumWhere(flags, values, [](bool flag) { return flag; }),
+              std::numeric_limits<short>::min());
+    EXPECT_THROW(sumWhere(flags, values, [](bool) { return true; }), std::overflow_error);
+}

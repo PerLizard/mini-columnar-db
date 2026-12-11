@@ -2,6 +2,8 @@
 
 #include <gtest/gtest.h>
 
+#include <type_traits>
+
 TEST(ColumnTest, InitiallyEmpty) {
     Column<int> column;
 
@@ -47,4 +49,14 @@ TEST(ColumnTest, PopBackReducesSize) {
     column.popBack();
     EXPECT_TRUE(column.empty());
     EXPECT_EQ(column.size(), 0);
+}
+
+TEST(ColumnTest, BooleanReadsReturnValues) {
+    Column<bool> flags;
+    static_assert(std::is_same_v<decltype(flags.get(0)), bool>);
+    flags.append(true);
+    flags.append(false);
+    EXPECT_TRUE(flags.get(0));
+    EXPECT_FALSE(flags.get(1));
+    EXPECT_THROW(flags.get(2), std::out_of_range);
 }

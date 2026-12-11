@@ -11,7 +11,7 @@ class Column : public IColumn {
    public:
     void append(const T& value);
 
-    const T& get(std::size_t index) const;
+    typename std::vector<T>::const_reference get(std::size_t index) const;
 
     std::size_t size() const noexcept override;
 
@@ -28,7 +28,7 @@ void Column<T>::append(const T& value) {
     data_.push_back(value);
 }
 template <typename T>
-const T& Column<T>::get(std::size_t index) const {
+typename std::vector<T>::const_reference Column<T>::get(std::size_t index) const {
     return data_.at(index);
 }
 template <typename T>

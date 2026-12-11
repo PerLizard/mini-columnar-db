@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <limits>
 #include <span>
 #include <stdexcept>
 #include <type_traits>
@@ -8,12 +9,25 @@
 
 #include "Column.h"
 
+namespace aggregate_detail {
+template <typename T>
+void add(T& total, T value) {
+    if constexpr (std::is_integral_v<T> && std::is_signed_v<T>) {
+        if ((value > 0 && total > std::numeric_limits<T>::max() - value) ||
+            (value < 0 && total < std::numeric_limits<T>::min() - value)) {
+            throw std::overflow_error("Signed sum exceeds column range");
+        }
+    }
+    total += value;
+}
+}  // namespace aggregate_detail
+
 template <typename T>
     requires((std::is_integral_v<T> && !std::is_same_v<T, bool>) || std::is_floating_point_v<T>)
 T sumSelected(const Column<T>& column, std::span<const std::size_t> indices) {
     T accumulator{};
     for (std::size_t i : indices) {
-        accumulator += column.get(i);
+        aggregate_detail::add(accumulator, column.get(i));
     }
     return accumulator;
 }
@@ -29,7 +43,7 @@ std::unordered_map<Key, Value> groupSumSelected(const Column<Key>& keys,
     }
     std::unordered_map<Key, Value> groups;
     for (std::size_t i : indices) {
-        groups[keys.get(i)] += values.get(i);
+        aggregate_detail::add(groups[keys.get(i)], values.get(i));
     }
     return groups;
 }
@@ -45,7 +59,7 @@ ValueT sumWhere(const Column<FilterT>& filterColumn, const Column<ValueT>& value
     ValueT result{};
     for (std::size_t i = 0; i < filterColumn.size(); ++i) {
         if (predicate(filterColumn.get(i))) {
-            result += valueColumn.get(i);
+            aggregate_detail::add(result, valueColumn.get(i));
         }
     }
     return result;
