@@ -2,10 +2,39 @@
 
 # Mini Columnar DB
 
-An educational in-memory columnar database written in C++20. Each `Column<T>`
-stores values of one type in a `std::vector<T>`. `Table` keeps columns in insertion
-order and maps their names to indices through a hash table.
-Persistence, SQL, and thread synchronization are not implemented yet.
+A header-only C++20 engine for analytical queries on in-memory tables.
+Each typed column stores its values in a `std::vector<T>`. Row insertion validates
+the schema and rolls back partial writes if a copy or allocation fails.
+The [demo](src/main.cpp) filters trades and computes total traded value by symbol.
+
+## Query operators
+
+| Operation | C++ API |
+| --- | --- |
+| Find matching row indices | [`filterIndices`](include/Filter.h) |
+| Copy selected rows from a column | [`selectRows`](include/Projection.h) |
+| Combine two columns element by element | [`transformColumns`](include/Transform.h) |
+| Sum selected values, optionally grouped by key | [`sumSelected`, `groupSumSelected`](include/Aggregate.h) |
+| Filter and sum in a single pass | [`sumWhere`](include/Aggregate.h) |
+
+The sum operators accumulate in the value column's type. A signed integer
+sum outside that type's range throws `std::overflow_error` at the first
+overflowing addition. Unsigned sums wrap modulo the type's range.
+Floating-point sums use ordinary sequential addition.
+
+Queries use the C++ API. SQL, persistence and internal locking are outside
+the project's scope.
+
+## Scan benchmarks
+
+On 10 million synthetic trades with 90% of rows matching, `sumWhere` took
+**15.2–15.7 ms** versus **126.4–130.9 ms** for `filterIndices` followed by
+`sumSelected` (median times across three runs, Ryzen 5 5600H, GCC 15.2, Release).
+The fused scan avoids storing about 9 million indices. A hand-written column
+loop took 14.9–15.4 ms on the same workload.
+
+See the [benchmark commands and results](benchmarks/README.md)
+for row and column scans at three sizes and two selectivities.
 
 ## Build and test
 
@@ -117,31 +146,14 @@ copy constructors, argument evaluation before the call, or changes to external
 objects. Do not pass references to elements of this same table if an earlier
 insertion could invalidate them by reallocating storage.
 
-Restoring the table and restoring the supplied arguments are separate concerns:
-
-```cpp
-std::string symbol = "BTC";
-table.appendRow(1, std::move(symbol), 65000.0);
-```
-
-**In the current implementation**, `Column<T>::append(const T&)` copies the value.
-`std::forward` in `appendValue` preserves the argument's value category, but there
-is no `append(T&&)` overload, so `symbol` is not moved from here. `std::move`
-itself only enables moving; it does not perform a move.
-
-**If move support is added**, a successful insertion into the second column may
-consume the contents of `symbol`. If the third insertion then throws, rollback
-restores the table, but `symbol` may remain moved from. A moved-from `std::string`
-is valid but has an unspecified value; do not assume it is empty. Restoring
-original arguments is outside the rollback contract. To preserve an argument,
-pass it as an lvalue and use copying.
+`Column<T>::append(const T&)` copies its argument, even when passed an rvalue.
 
 ## Column and element type contracts
 
 | Method | Behavior |
 | --- | --- |
 | `append(const T&)` | Copies a value to the end; copying or allocation may throw. |
-| `get(index) const` | Returns `const T&`; throws `std::out_of_range` if `index >= size()`. |
+| `get(index) const` | Returns `bool` by value for Boolean columns and `const T&` otherwise. Throws `std::out_of_range` if `index >= size()`. |
 | `size()`, `empty()` | Query the size; `noexcept`. |
 | `popBack()` | Removes the last value; does nothing if the column is empty; `noexcept`. |
 
@@ -149,9 +161,6 @@ Use ordinary value types without references or top-level `const`, suitable for
 storage in `std::vector`. The current `append` requires copying; insertion of
 move-only types such as `std::unique_ptr<int>` is not supported. Element
 destructors must not throw: rollback removes values through `noexcept popBack()`.
-
-`Column<bool>` is currently unsupported by `get`: the `std::vector<bool>`
-specialization does not return an ordinary `const bool&` reference.
 
 A reference returned by `getColumn` remains valid when other columns are added:
 columns themselves live in separate objects owned by `unique_ptr`.
@@ -163,8 +172,7 @@ synchronization.
 
 ## Formatting
 
-Formatting rules are defined in `.clang-format`. The VS Code workspace settings
-enable C++ formatting on save through the clangd extension.
+Formatting rules are defined in `.clang-format`.
 To apply formatting manually:
 
 ```sh
