@@ -27,10 +27,22 @@ ctest --test-dir build-sanitize --output-on-failure
 ```
 
 To build without tests, add `-DBUILD_TESTING=OFF` during configuration.
-The `mini_db` executable currently only prints a startup message;
-the example below demonstrates the header-only API.
 
-## Example
+## Run the demo
+
+After building, run `./build/mini_db` from the repository root. The demo creates
+a small in-memory table and uses the C++ query operators to evaluate
+`SUM(price * volume)` by symbol for trades with `price > 1000`.
+The sample includes a trade priced at exactly 1000, which the filter excludes.
+The output is sorted by symbol.
+
+```text
+symbol SUM(price * volume)
+BTC 29280.00
+ETH 6800.00
+```
+
+## C++ API example
 
 ```cpp
 #include "Table.h"
@@ -59,21 +71,15 @@ int main() {
 
 | Method | Behavior and exceptions |
 | --- | --- |
-| `addColumn<T>(name)` | Appends an empty column. A duplicate name throws `std::invalid_argument`. If allocation fails, the addition is rolled back and the exception propagates. |
-| `getColumn<T>(name)` | Returns a mutable reference to the column. A missing name throws `std::out_of_range`; an incorrect `T` throws `std::bad_cast`. |
+| `addColumn<T>(name)` | Appends an empty column. A duplicate name throws `std::invalid_argument`. Adding a new column after the first row throws `std::logic_error`. If allocation fails, the addition is rolled back and the exception propagates. |
+| `getColumn<T>(name)` | Returns a const reference to the column. A missing name throws `std::out_of_range`. An incorrect `T` throws `std::bad_cast`. |
 | `hasColumn(name)` | Checks whether the name exists. |
 | `columnCount()` | Returns the number of columns; `noexcept`. |
-| `rowCount()` | Returns the first column's size, or `0` if there are no columns; `noexcept`. Does not check whether other columns have the same size. |
+| `rowCount()` | Returns the first column's size, or `0` if there are no columns. The method is `noexcept`. |
 
 Arguments to `appendRow` follow column insertion order, regardless of name order
-in the hash table. A consistent table requires all columns to have equal lengths.
-The current API allows callers to violate this invariant:
-
-- `addColumn` is allowed after rows have been inserted, but the new column is empty.
-- `getColumn` allows independent calls to `append` and `popBack`.
-
-Create the entire schema before inserting the first row, and use `appendRow`
-to insert rows. It does not repair existing differences in column lengths.
+in the hash table. Define the schema before inserting the first row.
+Inserting rows through `appendRow` keeps all columns the same length.
 
 ### appendRow validation
 
